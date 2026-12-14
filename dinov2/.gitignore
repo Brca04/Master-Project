@@ -1,0 +1,8 @@
+# large / regenerable files
+data/
+runs/
+features/
+*.pt
+.venv/
+__pycache__/
+.ipynb_checkpoints/

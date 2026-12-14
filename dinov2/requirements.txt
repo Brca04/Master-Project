@@ -1,0 +1,9 @@
+# Install PyTorch first (see README):
+#   RTX 5070:  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#   Mac:       pip install torch torchvision
+numpy
+scikit-learn>=1.3
+tqdm
+matplotlib
+pandas
+jupyter
