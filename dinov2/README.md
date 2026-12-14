@@ -10,12 +10,22 @@ The linear probe and kNN are your partner's part; they can reuse the cached feat
 | `finetune_dinov2.ipynb` | Same code, step by step, with explanations and plots |
 | `svm_dinov2.py` | Frozen features + linear (and optional RBF) SVM, command-line script |
 | `svm_dinov2.ipynb` | Same, step by step (PCA plot of the features, C tuning curve, confusion matrix) |
+| `start_windows.bat` | **Easiest start on the 5070:** double-click. Sets everything up the first time, then shows a menu |
+| `start_mac.sh` | **Easiest start on the Mac:** `bash start_mac.sh`. Same idea, for the SVM |
 | `run_all.sh` / `run_all.ps1` | Every dataset × 3 seeds (Linux/macOS / Windows) |
 | `requirements.txt` | Python packages apart from PyTorch |
 
 The notebooks are generated from the same code as the scripts, so the functions are identical.
 
 ---
+
+## 0. Quick start
+
+* **Windows / RTX 5070:** double-click `start_windows.bat`. The first time it creates `.venv`, installs PyTorch for CUDA 12.8 (~3 GB) and checks the GPU.
+  Then it shows a menu: smoke test, single run, run everything, Jupyter, show results.
+* **Mac:** `bash start_mac.sh`. Same setup, with a menu for the SVM.
+
+To force a reinstall, delete the `.venv` folder. Sections 1–2 are the same setup done by hand.
 
 ## 1. Setup on the RTX 5070 machine
 
