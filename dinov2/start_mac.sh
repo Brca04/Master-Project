@@ -43,7 +43,8 @@ while true; do
     echo "======================= DINOv2 SVM ======================="
     echo "  1  Smoke test        - fake data, about 1 min, run this first"
     echo "  2  Single dataset    - choose dataset, model, options"
-    echo "  3  All datasets      - linear SVM, ViT-B (imagenet30 skipped if missing)"
+    echo "  3  Run a batch       - finished jobs are skipped:"
+    echo "        1 = Imagenette + CIFAR-10   2 = CIFAR-100   3 = ImageNet-30"
     echo "  4  Jupyter notebook  - opens svm_dinov2.ipynb"
     echo "  5  Show results      - results/summary_svm.csv"
     echo "  0  Exit"
@@ -62,13 +63,8 @@ while true; do
             python svm_dinov2.py --dataset "$DS" --model "$M" --head-input "$H" $EXTRA || true
             ;;
         3)
-            for DS in $DATASETS; do
-                if [ "$DS" = "imagenet30" ] && [ ! -d data/imagenet-30 ]; then
-                    echo "skipping imagenet30 (data/imagenet-30 not found)"; continue
-                fi
-                echo "=== $DS ==="
-                python svm_dinov2.py --dataset "$DS" --model vitb14 || true
-            done
+            read -r -p "Batch 1, 2, 3 or all [1]: " B
+            bash run_svm.sh "${B:-1}" || true
             ;;
         4) python -m jupyter notebook svm_dinov2.ipynb || true ;;
         5)

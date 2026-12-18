@@ -180,7 +180,9 @@ SVM_DEFAULT_CONFIG = dict(
     use_amp=True,               # bf16 on CUDA; ignored on mps/cpu
     C_grid=(0.01, 0.1, 1.0, 10.0),
     val_fraction=0.1,
-    rbf=False,
+    rbf=False,                  # also run the RBF SVM (same as methods=("linear", "rbf"))
+    methods=("linear",),        # "linear" and/or "rbf"
+    skip_if_done=False,         # skip methods already in summary_svm.csv (used by the batch script)
     rbf_subset=10_000,
     rbf_C=10.0,
     seed=0,
@@ -193,10 +195,31 @@ SVM_DEFAULT_CONFIG = dict(
 )
 
 
+def svm_already_done(cfg: dict, method: str) -> bool:
+    """True if summary_svm.csv already has this (method, dataset, model, head_input, seed)."""
+    path = Path(cfg["summary_csv"]).with_name("summary_svm.csv")
+    if not path.exists():
+        return False
+    import csv
+    model_tag = cfg["model"] + ("_reg" if cfg["registers"] else "")
+    with open(path, newline="") as f:
+        return any(r.get("method") == method and r.get("dataset") == cfg["dataset"] and r.get("model") == model_tag
+                   and r.get("head_input") == cfg["head_input"] and str(r.get("seed")) == str(cfg["seed"])
+                   for r in csv.DictReader(f))
+
+
 def run_svm(cfg: dict) -> list:
     cfg = {**SVM_DEFAULT_CONFIG, **cfg}
     if cfg["smoke_test"]:
         cfg.update(batch_size=16, num_workers=0, C_grid=(0.1, 1.0))
+    methods = set(cfg["methods"]) | ({"rbf"} if cfg["rbf"] else set())
+    if cfg["skip_if_done"] and not cfg["smoke_test"]:
+        done = {m for m in methods if svm_already_done(cfg, "svm_" + m)}
+        for m in sorted(done):
+            print(f"SKIP: svm_{m} {cfg['dataset']} {cfg['model']} {cfg['head_input']} seed {cfg['seed']} already done")
+        methods -= done
+        if not methods:
+            return []
     set_seed(cfg["seed"])
     print(f"Device for feature extraction: {get_device()}")
 
@@ -211,20 +234,21 @@ def run_svm(cfg: dict) -> list:
     results = []
 
     # 2) linear SVM: tune C on validation, refit on all train, test once
-    print("Linear SVM, tuning C on a validation split:")
-    best_C, val_scores = tune_C(X_tr, y_tr, cfg["C_grid"], cfg["val_fraction"], cfg["seed"])
-    t0 = time.time()
-    scaler, clf = fit_linear_svm(X_tr, y_tr, best_C, cfg["seed"])
-    fit_time = time.time() - t0
-    acc = float((clf.predict(scaler.transform(X_te)) == y_te).mean())
-    print(f"Linear SVM  best C={best_C}  ->  TEST top-1 {acc:.4f}  (fit {fit_time:.0f}s)")
-    results.append({"method": "svm_linear", "dataset": cfg["dataset"], "model": model_tag,
-                    "head_input": cfg["head_input"], "seed": cfg["seed"], "test_top1": round(acc, 5),
-                    "C": best_C, "val_scores": json.dumps(val_scores), "train_n": len(X_tr),
-                    "fit_time_min": round(fit_time / 60, 2), "timestamp": datetime.now().isoformat(timespec="seconds")})
+    if "linear" in methods:
+        print("Linear SVM, tuning C on a validation split:")
+        best_C, val_scores = tune_C(X_tr, y_tr, cfg["C_grid"], cfg["val_fraction"], cfg["seed"])
+        t0 = time.time()
+        scaler, clf = fit_linear_svm(X_tr, y_tr, best_C, cfg["seed"])
+        fit_time = time.time() - t0
+        acc = float((clf.predict(scaler.transform(X_te)) == y_te).mean())
+        print(f"Linear SVM  best C={best_C}  ->  TEST top-1 {acc:.4f}  (fit {fit_time:.0f}s)")
+        results.append({"method": "svm_linear", "dataset": cfg["dataset"], "model": model_tag,
+                        "head_input": cfg["head_input"], "seed": cfg["seed"], "test_top1": round(acc, 5),
+                        "C": best_C, "val_scores": json.dumps(val_scores), "train_n": len(X_tr),
+                        "fit_time_min": round(fit_time / 60, 2), "timestamp": datetime.now().isoformat(timespec="seconds")})
 
     # 3) optional RBF SVM on a subset
-    if cfg["rbf"]:
+    if "rbf" in methods:
         t0 = time.time()
         scaler, clf = fit_rbf_svm(X_tr, y_tr, cfg["rbf_subset"], cfg["rbf_C"], cfg["seed"])
         fit_time = time.time() - t0
@@ -264,6 +288,8 @@ def parse_args() -> dict:
     p.add_argument("--C-grid", type=float, nargs="+", default=list(d["C_grid"]))
     p.add_argument("--val-fraction", type=float, default=d["val_fraction"])
     p.add_argument("--rbf", action="store_true", help="also train an RBF-kernel SVM on a subset")
+    p.add_argument("--methods", nargs="+", default=list(d["methods"]), choices=["linear", "rbf"])
+    p.add_argument("--skip-if-done", action="store_true", help="skip methods already in results/summary_svm.csv")
     p.add_argument("--rbf-subset", type=int, default=d["rbf_subset"])
     p.add_argument("--rbf-C", type=float, default=d["rbf_C"])
     p.add_argument("--seed", type=int, default=d["seed"])
@@ -275,6 +301,7 @@ def parse_args() -> dict:
     a = vars(p.parse_args())
     a["use_amp"] = not a.pop("no_amp")
     a["C_grid"] = tuple(a["C_grid"])
+    a["methods"] = tuple(a["methods"])
     return a
 
 
