@@ -512,8 +512,28 @@ DEFAULT_CONFIG = dict(
     summary_csv="results/summary.csv",
     save_checkpoint=False,     # save final weights (~350 MB for vitb14)
     max_steps_per_epoch=None,  # limit steps (quick timing tests)
+    skip_if_done=False,        # skip if summary_csv already has this (dataset, model, head, seed, epochs)
     smoke_test=False,
 )
+
+
+def find_finished_run(cfg: dict):
+    """Return the summary.csv row of an identical finished run, or None.
+
+    Used by the batch scripts: if a batch was interrupted (PC slept, crash, Ctrl+C),
+    running the same batch again skips everything that already finished.
+    """
+    path = Path(cfg["summary_csv"])
+    if not path.exists():
+        return None
+    model_tag = cfg["model"] + ("_reg" if cfg["registers"] else "")
+    with open(path, newline="") as f:
+        for row in csv.DictReader(f):
+            if (row.get("method") == "finetune" and row.get("dataset") == cfg["dataset"]
+                    and row.get("model") == model_tag and row.get("head_input") == cfg["head_input"]
+                    and str(row.get("seed")) == str(cfg["seed"]) and str(row.get("epochs")) == str(cfg["epochs"])):
+                return row
+    return None
 
 
 def run_experiment(cfg: dict) -> dict:
@@ -522,6 +542,12 @@ def run_experiment(cfg: dict) -> dict:
     assert cfg["img_size"] % 14 == 0, "img_size must be a multiple of the patch size 14"
     if cfg["smoke_test"]:
         cfg.update(epochs=1, max_steps_per_epoch=4, batch_size=8, num_workers=0, model=cfg["model"])
+    if cfg["skip_if_done"] and not cfg["smoke_test"]:
+        done = find_finished_run(cfg)
+        if done is not None:
+            print(f"SKIP: {cfg['dataset']} {cfg['model']} seed {cfg['seed']} already done "
+                  f"(test top-1 {done['test_top1']}, {done['run_dir']})")
+            return done
     set_seed(cfg["seed"])
     device = get_device()
 
@@ -672,6 +698,8 @@ def parse_args() -> dict:
     p.add_argument("--summary-csv", default=d["summary_csv"])
     p.add_argument("--save-checkpoint", action="store_true")
     p.add_argument("--max-steps-per-epoch", type=int, default=d["max_steps_per_epoch"])
+    p.add_argument("--skip-if-done", action="store_true",
+                   help="skip this run if results/summary.csv already contains it (used by the batch scripts)")
     p.add_argument("--smoke-test", action="store_true",
                    help="fake data + random weights, 4 steps: checks the pipeline in ~1 min")
     a = vars(p.parse_args())

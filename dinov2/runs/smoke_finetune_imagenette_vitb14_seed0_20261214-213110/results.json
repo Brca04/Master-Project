@@ -1,0 +1,21 @@
+{
+  "method": "finetune",
+  "dataset": "imagenette",
+  "model": "vitb14",
+  "head_input": "cls",
+  "seed": 0,
+  "epochs": 1,
+  "test_top1": 0.0625,
+  "test_top5": 0.5,
+  "test_top1_at_best_val": "",
+  "train_time_min": 0.28,
+  "imgs_per_sec": 2.0,
+  "peak_vram_gb": 1.92,
+  "batch_size": 8,
+  "backbone_lr": 2e-05,
+  "head_lr": 0.001,
+  "layer_decay": 0.75,
+  "device": "NVIDIA GeForce RTX 5070",
+  "run_dir": "runs\\smoke_finetune_imagenette_vitb14_seed0_20261214-213110",
+  "timestamp": "2026-12-14T21:31:29"
+}

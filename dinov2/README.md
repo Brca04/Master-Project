@@ -1,8 +1,15 @@
-# DINOv2: fine-tuning (RTX 5070) and SVM (M5 Mac)
+# DINOv2: fine-tuning, SVM, linear probe, kNN
 
 Part of the feature-extractor comparison project (ResNet50, MAE, CLIP, **DINOv2**).
-This folder covers **full fine-tuning** and **SVM on frozen features** for DINOv2.
-The linear probe and kNN are your partner's part; they can reuse the cached features (see below).
+This folder holds **both halves** of the DINOv2 part:
+
+| Who | Methods | Start with |
+|---|---|---|
+| **Bruno** | full fine-tuning (RTX 5070), SVM (M5 Mac) | `start_windows.bat`, `start_mac.sh` |
+| **Partner** | linear probe + kNN on frozen features | `start_partner_windows.bat` / `start_partner_mac.sh`, see **[PARTNER.md](PARTNER.md)** (in Croatian) |
+
+Each method writes its own results file (`results/summary.csv`, `summary_svm.csv`, `summary_probe_knn.csv`), so pushing
+to the same repo never conflicts. `python collect_results.py` merges them into one table (`results/final_table.md`).
 
 | File | What it is |
 |---|---|
@@ -12,7 +19,11 @@ The linear probe and kNN are your partner's part; they can reuse the cached feat
 | `svm_dinov2.ipynb` | Same, step by step (PCA plot of the features, C tuning curve, confusion matrix) |
 | `start_windows.bat` | **Easiest start on the 5070:** double-click. Sets everything up the first time, then shows a menu |
 | `start_mac.sh` | **Easiest start on the Mac:** `bash start_mac.sh`. Same idea, for the SVM |
-| `run_all.sh` / `run_all.ps1` | Every dataset × 3 seeds (Linux/macOS / Windows) |
+| `probe_knn_dinov2.py` / `.ipynb` | **Partner:** linear probe + kNN on the cached frozen features |
+| `start_partner_windows.bat` / `start_partner_mac.sh` / `run_partner.*` | **Partner:** start menus and the all-datasets runners |
+| `collect_results.py` | Merges every method's results into `results/final_table.csv` / `.md` |
+| `PARTNER.md` | Partner's instructions (in Croatian) |
+| `run_all.sh` / `run_all.ps1` | Every dataset × 3 seeds in 4 batches of ~1.5 h (Linux / Windows) |
 | `requirements.txt` | Python packages apart from PyTorch |
 
 The notebooks are generated from the same code as the scripts, so the functions are identical.
@@ -91,10 +102,20 @@ python finetune_dinov2.py --dataset cifar10  --model vitb14 --epochs 10 --seed 0
 python finetune_dinov2.py --dataset cifar100 --model vitb14 --epochs 10 --seed 0
 python finetune_dinov2.py --dataset imagenet30 --model vitb14 --epochs 10 --seed 0
 
-# or everything, 3 seeds:
-bash run_all.sh            # Linux
-.\run_all.ps1              # Windows PowerShell
+# or everything, 3 seeds, in 4 batches of ~1.5 h (finished runs are skipped, so re-running resumes):
+.\run_all.ps1 -Batch 1     # Windows   (then 2, 3, 4)
+bash run_all.sh 1          # Linux
 ```
+
+Batches use the speed measured on the RTX 5070 (~250 img/s for ViT-B):
+Imagenette ~8 min/run, ImageNet-30 ~28 min/run, CIFAR ~37 min/run.
+
+| Batch | Runs | Estimate |
+|---|---|---|
+| 1 | ImageNet-30 seeds 0, 1, 2 | ~1 h 25 min |
+| 2 | Imagenette seeds 0, 1, 2 + CIFAR-10 seeds 0, 1 | ~1 h 35 min |
+| 3 | CIFAR-10 seed 2 + CIFAR-100 seed 0 | ~1 h 15 min |
+| 4 | CIFAR-100 seeds 1, 2 | ~1 h 15 min |
 
 Useful options (`--help` lists them all):
 
@@ -110,14 +131,15 @@ Useful options (`--help` lists them all):
 | `--compile` | off | Linux only: `torch.compile`, often 10–30% faster |
 | `--max-steps-per-epoch N` | – | quick timing tests |
 | `--save-checkpoint` | off | keeps the weights (~350 MB per ViT-B run) |
+| `--skip-if-done` | off | skip if `results/summary.csv` already has this run (the batch scripts use it) |
 
 **Outputs**
 
 * `runs/<run>/config.json`, `history.csv` (per-epoch loss and accuracy), `results.json`
 * `results/summary.csv`: one line per run (test top-1/top-5, train time, img/s, peak VRAM, hyper-parameters)
 
-**Expected speed on the RTX 5070 (rough estimates, ViT-B/14, bf16, batch 64):** ~300–500 img/s →
-CIFAR ~2–3 min/epoch, Imagenette <1 min/epoch, peak VRAM ~8–10 GB. If you get much less than ~200 img/s, the GPU is waiting
+**Measured speed on the RTX 5070 (ViT-B/14, bf16, batch 64, Imagenette):** ~250 img/s →
+Imagenette ~0.75 min/epoch, CIFAR ~3.5 min/epoch (estimate). If you get much less than ~200 img/s, the GPU is waiting
 for data: check that GPU utilisation in `nvidia-smi` is low, then raise `--num-workers`.
 
 **Windows notes:** the scripts work with DataLoader workers (they have the required `if __name__ == "__main__"` guard).

@@ -25,13 +25,16 @@ if not exist ".venv\Scripts\python.exe" (
     echo Creating virtual environment in .venv ...
     %PY% -m venv .venv || goto :fail
 )
-call ".venv\Scripts\activate.bat" || goto :fail
+REM Activate the venv by PATH, not activate.bat: activate.bat stores the absolute
+REM folder path, so it breaks when the project folder is moved or renamed.
+set "VIRTUAL_ENV=%~dp0.venv"
+set "PATH=%~dp0.venv\Scripts;%PATH%"
 
 if not exist ".venv\installed.ok" (
     echo Installing PyTorch for CUDA 12.8 - about 3 GB, takes a few minutes ...
     python -m pip install --upgrade pip || goto :fail
-    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128 || goto :fail
-    pip install -r requirements.txt || goto :fail
+    python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128 || goto :fail
+    python -m pip install -r requirements.txt || goto :fail
     echo ok> ".venv\installed.ok"
 )
 
@@ -51,9 +54,12 @@ echo.
 echo ===================== DINOv2 fine-tuning =====================
 echo   1  Smoke test        - fake data, about 1 min, run this first
 echo   2  Single run        - choose dataset, model, epochs, seed
-echo   3  Run everything    - 4 datasets x 3 seeds, ViT-B, about 5-6 h
+echo   3  Run a batch       - about 1.5 h each, finished runs are skipped:
+echo         1 = ImageNet-30 x3          2 = Imagenette x3 + CIFAR-10 seeds 0,1
+echo         3 = CIFAR-10 s2 + CIFAR-100 s0   4 = CIFAR-100 seeds 1,2
 echo   4  Jupyter notebook  - opens finetune_dinov2.ipynb
 echo   5  Show results      - results\summary.csv
+echo   6  Comparison table  - all methods, yours + partner's: results\final_table.md
 echo   0  Exit
 echo ==============================================================
 set "CHOICE="
@@ -63,6 +69,7 @@ if "%CHOICE%"=="2" goto :single
 if "%CHOICE%"=="3" goto :all
 if "%CHOICE%"=="4" goto :jupyter
 if "%CHOICE%"=="5" goto :results
+if "%CHOICE%"=="6" goto :table
 if "%CHOICE%"=="0" exit /b 0
 goto :menu
 
@@ -85,11 +92,13 @@ python finetune_dinov2.py --dataset %DS% --model %MODEL% --epochs %EP% --seed %S
 goto :menu
 
 :all
-powershell -NoProfile -ExecutionPolicy Bypass -File run_all.ps1
+set "BATCH=1"
+set /p BATCH=Batch 1, 2, 3, 4 or all [1]: 
+powershell -NoProfile -ExecutionPolicy Bypass -File run_all.ps1 -Batch %BATCH%
 goto :menu
 
 :jupyter
-jupyter notebook finetune_dinov2.ipynb
+python -m jupyter notebook finetune_dinov2.ipynb
 goto :menu
 
 :results
@@ -98,6 +107,10 @@ if exist "results\summary.csv" (
 ) else (
     echo No results yet.
 )
+goto :menu
+
+:table
+python collect_results.py
 goto :menu
 
 :fail

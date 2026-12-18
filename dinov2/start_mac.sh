@@ -21,14 +21,16 @@ if [ ! -x ".venv/bin/python" ]; then
     echo "Creating virtual environment in .venv ..."
     python3 -m venv .venv
 fi
-# shellcheck disable=SC1091
-source .venv/bin/activate
+# Activate the venv by PATH (not "source activate", which stores the absolute
+# folder path and breaks when the project folder is moved).
+export VIRTUAL_ENV="$PWD/.venv"
+export PATH="$PWD/.venv/bin:$PATH"
 
 if [ ! -f ".venv/installed.ok" ]; then
     echo "Installing PyTorch + packages (a few minutes) ..."
     python -m pip install --upgrade pip
-    pip install torch torchvision
-    pip install -r requirements.txt
+    python -m pip install torch torchvision
+    python -m pip install -r requirements.txt
     touch .venv/installed.ok
 fi
 
@@ -68,7 +70,7 @@ while true; do
                 python svm_dinov2.py --dataset "$DS" --model vitb14 || true
             done
             ;;
-        4) jupyter notebook svm_dinov2.ipynb || true ;;
+        4) python -m jupyter notebook svm_dinov2.ipynb || true ;;
         5)
             if [ -f results/summary_svm.csv ]; then
                 python -c "import pandas as pd; df=pd.read_csv('results/summary_svm.csv'); print(df[['method','dataset','model','head_input','seed','test_top1','C','fit_time_min']].to_string(index=False))"

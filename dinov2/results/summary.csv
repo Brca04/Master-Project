@@ -1,0 +1,10 @@
+method,dataset,model,head_input,seed,epochs,test_top1,test_top5,test_top1_at_best_val,train_time_min,imgs_per_sec,peak_vram_gb,batch_size,backbone_lr,head_lr,layer_decay,device,run_dir,timestamp
+finetune,cifar10,vitb14,cls,2,10,0.9923,0.999,,35.56,252.2,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_cifar10_vitb14_seed2_20261214-214242,2026-12-14T22:20:50
+finetune,cifar100,vitb14,cls,0,10,0.9463,0.9921,,34.85,255.8,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_cifar100_vitb14_seed0_20261214-222055,2026-12-14T23:00:16
+finetune,imagenette,vitb14,cls,0,10,0.99694,1.0,,7.97,237.1,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_imagenette_vitb14_seed0_20261214-230440,2026-12-14T23:12:39
+finetune,imagenette,vitb14,cls,1,10,0.99745,1.0,,7.92,238.8,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_imagenette_vitb14_seed1_20261214-231243,2026-12-14T23:20:40
+finetune,imagenette,vitb14,cls,2,10,0.9972,0.99975,,7.66,247.2,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_imagenette_vitb14_seed2_20261214-232044,2026-12-14T23:28:24
+finetune,cifar10,vitb14,cls,0,10,0.9929,0.999,,34.84,255.9,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_cifar10_vitb14_seed0_20261214-232828,2026-12-15T00:03:21
+finetune,cifar10,vitb14,cls,1,10,0.9916,0.999,,34.81,256.0,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_cifar10_vitb14_seed1_20261215-000325,2026-12-15T00:38:15
+finetune,cifar100,vitb14,cls,1,10,0.9459,0.9916,,35.52,251.4,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_cifar100_vitb14_seed1_20261217-211556,2026-12-17T21:51:29
+finetune,cifar100,vitb14,cls,2,10,0.9456,0.9919,,34.88,255.5,7.05,64,2e-05,0.001,0.75,NVIDIA GeForce RTX 5070,runs\finetune_cifar100_vitb14_seed2_20261217-215137,2026-12-17T22:26:31

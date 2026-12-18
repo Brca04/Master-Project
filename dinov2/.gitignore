@@ -1,8 +1,8 @@
-# large / regenerable files
+# large / regenerable files (run logs in runs/ and runs_partner/ are small and DO get committed)
 data/
-runs/
 features/
 *.pt
+results/final_table.*
 .venv/
 __pycache__/
 .ipynb_checkpoints/

@@ -1,0 +1,21 @@
+{
+  "method": "finetune",
+  "dataset": "cifar100",
+  "model": "vitb14",
+  "head_input": "cls",
+  "seed": 1,
+  "epochs": 10,
+  "test_top1": 0.9459,
+  "test_top5": 0.9916,
+  "test_top1_at_best_val": "",
+  "train_time_min": 35.52,
+  "imgs_per_sec": 251.4,
+  "peak_vram_gb": 7.05,
+  "batch_size": 64,
+  "backbone_lr": 2e-05,
+  "head_lr": 0.001,
+  "layer_decay": 0.75,
+  "device": "NVIDIA GeForce RTX 5070",
+  "run_dir": "runs\\finetune_cifar100_vitb14_seed1_20261217-211556",
+  "timestamp": "2026-12-17T21:51:29"
+}
