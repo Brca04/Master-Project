@@ -1,0 +1,64 @@
+{
+  "config": {
+    "dataset": "cifar100",
+    "model": "vitb14",
+    "registers": false,
+    "head_input": "cls",
+    "img_size": 224,
+    "batch_size": 128,
+    "num_workers": 4,
+    "use_amp": true,
+    "C_grid": [
+      0.0001,
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "solver": "auto",
+    "val_fraction": 0.1,
+    "rbf": false,
+    "methods": [
+      "linear",
+      "rbf"
+    ],
+    "skip_if_done": true,
+    "rbf_subset": 10000,
+    "rbf_C": 10.0,
+    "seed": 0,
+    "data_root": "data",
+    "imagenet30_root": null,
+    "cache_dir": "features",
+    "summary_csv": "results/summary.csv",
+    "out_dir": "runs",
+    "smoke_test": false
+  },
+  "results": [
+    {
+      "method": "svm_linear",
+      "dataset": "cifar100",
+      "model": "vitb14",
+      "head_input": "cls",
+      "seed": 0,
+      "test_top1": 0.9023,
+      "C": 0.01,
+      "val_scores": "{\"0.0001\": 0.8876, \"0.001\": 0.9028, \"0.01\": 0.904, \"0.1\": 0.8756, \"1.0\": 0.852}",
+      "train_n": 50000,
+      "fit_time_min": 0.37,
+      "timestamp": "2026-12-22T11:31:03"
+    },
+    {
+      "method": "svm_rbf",
+      "dataset": "cifar100",
+      "model": "vitb14",
+      "head_input": "cls",
+      "seed": 0,
+      "test_top1": 0.8895,
+      "C": 10.0,
+      "val_scores": "",
+      "train_n": 10000,
+      "fit_time_min": 0.14,
+      "timestamp": "2026-12-22T11:31:42"
+    }
+  ]
+}

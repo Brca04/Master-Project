@@ -48,6 +48,9 @@ if not exist ".venv\installed.ok" (
 python -c "import torch; print('PyTorch', torch.__version__, '| GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none - CPU only')"
 
 REM ---- 3. menu -------------------------------------------------------------
+REM ---- unpack ImageNet-30 if its archive was saved into data\ (no-op otherwise) ----
+python prepare_imagenet30.py
+
 :menu
 echo.
 echo ================ DINOv2 linear probe + kNN ================

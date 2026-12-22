@@ -49,6 +49,9 @@ if errorlevel 1 (
 )
 
 REM ---- 4. menu -------------------------------------------------------------
+REM ---- unpack ImageNet-30 if its archive was saved into data\ (no-op otherwise) ----
+python prepare_imagenet30.py
+
 :menu
 echo.
 echo ===================== DINOv2 fine-tuning =====================
@@ -60,6 +63,7 @@ echo         3 = CIFAR-10 s2 + CIFAR-100 s0   4 = CIFAR-100 seeds 1,2
 echo   4  Jupyter notebook  - opens finetune_dinov2.ipynb
 echo   5  Show results      - results\summary.csv
 echo   6  Comparison table  - all methods, yours + partner's: results\final_table.md
+echo   7  SVM               - frozen features + SVM, all datasets or one
 echo   0  Exit
 echo ==============================================================
 set "CHOICE="
@@ -70,6 +74,7 @@ if "%CHOICE%"=="3" goto :all
 if "%CHOICE%"=="4" goto :jupyter
 if "%CHOICE%"=="5" goto :results
 if "%CHOICE%"=="6" goto :table
+if "%CHOICE%"=="7" goto :svm
 if "%CHOICE%"=="0" exit /b 0
 goto :menu
 
@@ -107,6 +112,12 @@ if exist "results\summary.csv" (
 ) else (
     echo No results yet.
 )
+goto :menu
+
+:svm
+set "DS=all"
+set /p DS=Dataset imagenette, cifar10, cifar100, imagenet30 or all [all]: 
+powershell -NoProfile -ExecutionPolicy Bypass -File run_svm.ps1 -Dataset %DS%
 goto :menu
 
 :table

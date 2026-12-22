@@ -1,0 +1,50 @@
+{
+  "config": {
+    "dataset": "imagenet30",
+    "model": "vitb14",
+    "registers": false,
+    "head_input": "cls+avg",
+    "img_size": 224,
+    "batch_size": 128,
+    "num_workers": 4,
+    "use_amp": true,
+    "C_grid": [
+      0.0001,
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "solver": "auto",
+    "val_fraction": 0.1,
+    "rbf": false,
+    "methods": [
+      "linear"
+    ],
+    "skip_if_done": true,
+    "rbf_subset": 10000,
+    "rbf_C": 10.0,
+    "seed": 0,
+    "data_root": "data",
+    "imagenet30_root": null,
+    "cache_dir": "features",
+    "summary_csv": "results/summary.csv",
+    "out_dir": "runs",
+    "smoke_test": false
+  },
+  "results": [
+    {
+      "method": "svm_linear",
+      "dataset": "imagenet30",
+      "model": "vitb14",
+      "head_input": "cls+avg",
+      "seed": 0,
+      "test_top1": 0.99933,
+      "C": 0.01,
+      "val_scores": "{\"0.0001\": 0.9905128205128205, \"0.001\": 0.9925641025641025, \"0.01\": 0.9930769230769231, \"0.1\": 0.9930769230769231, \"1.0\": 0.9928205128205129}",
+      "train_n": 39000,
+      "fit_time_min": 0.3,
+      "timestamp": "2026-12-22T11:46:54"
+    }
+  ]
+}

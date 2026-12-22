@@ -21,7 +21,8 @@ SVM vs. linear probe: both are LINEAR classifiers on the same features. The prob
 (logistic regression / a linear layer trained with cross-entropy) and the SVM
 (hinge loss, maximises the margin) differ only in the loss, so expect similar accuracy.
 
-Runs well on the M5 Mac: feature extraction uses the Apple GPU (mps), the SVM runs on the CPU.
+On an NVIDIA GPU (RTX 5070) both the feature extraction and the linear SVM run on the GPU.
+On a Mac the extraction uses the Apple GPU (mps) and the SVM runs on the CPU (slow for CIFAR-100).
 
     python svm_dinov2.py --smoke-test                       # pipeline check, ~1 min
     python svm_dinov2.py --dataset cifar10 --model vitb14   # real run
@@ -127,27 +128,131 @@ def make_X(feats: dict, head_input: str) -> np.ndarray:
     return normalize(X, norm="l2")
 
 
-def fit_linear_svm(X, y, C: float, seed: int = 0, max_iter: int = 5000):
+class NewtonLinearSVM:
+    """The same linear SVM as sklearn's LinearSVC, solved on the GPU.
+
+    sklearn's LinearSVC runs on one CPU core and trains the one-vs-rest classifiers one after
+    another, which is very slow for CIFAR-100 (100 classifiers, 50k images). This class minimises
+    exactly the same objective, for every class c (targets t = +1 for class c, -1 for the rest):
+
+        0.5 * ||w||^2  +  C * sum_i max(0, 1 - t_i * (w . x_i))^2        (squared hinge loss)
+
+    (x has a constant 1 appended, so the last weight is the bias -- as in LinearSVC.)
+
+    The problem is convex, so it has ONE optimum and any correct solver finds the same classifier.
+    We use Newton's method: only the points inside the margin (t * f < 1, the "support vectors")
+    contribute, giving
+        gradient  g = w - 2C * X_sv^T (t - f)_sv
+        Hessian   H = I + 2C * X_sv^T X_sv
+        step      w <- w - s * H^-1 g        (s = step size from a backtracking line search)
+    which usually converges in 10-50 steps. Everything uses float64: DINOv2 feature dimensions are
+    strongly correlated, so H is ill-conditioned, and float32 rounding can make it lose positive
+    definiteness (then the Cholesky factorisation fails). To save time, the first step's matrix
+    (at w = 0 every point is a support vector) is computed once and shared by all classes.
+    """
+
+    def __init__(self, C=1.0, max_iter=200, tol=1e-6, device=None):
+        self.C, self.max_iter, self.tol = C, max_iter, tol
+        self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    @staticmethod
+    def _add_bias(X):
+        return torch.cat([X, torch.ones(len(X), 1, dtype=X.dtype, device=X.device)], dim=1)
+
+    @staticmethod
+    def _cholesky(H):
+        """Cholesky factor of H. If rounding still made H indefinite, add a little to its diagonal and
+        retry: that only shortens the Newton step a bit, the optimum stays the same."""
+        L, info = torch.linalg.cholesky_ex(H)
+        jitter = 1e-12 * H.diagonal().max()
+        while info.item() != 0:
+            L, info = torch.linalg.cholesky_ex(H + jitter * torch.eye(len(H), dtype=H.dtype, device=H.device))
+            jitter = jitter * 100
+        return L
+
+    @torch.no_grad()
+    def fit(self, X, y):
+        self.classes_, y_idx = np.unique(y, return_inverse=True)
+        X64 = self._add_bias(torch.as_tensor(X, dtype=torch.float64, device=self.device))
+        yt = torch.as_tensor(y_idx, device=self.device)
+        d, k, C = X64.shape[1], len(self.classes_), self.C
+        W = torch.zeros(d, k, dtype=torch.float64, device=self.device)
+        eye = torch.eye(d, dtype=torch.float64, device=self.device)
+        chol_first = self._cholesky(eye + 2 * C * (X64.T @ X64))   # step 1, same for every class
+        self.n_iter_, self.converged_ = 0, True
+
+        for c in range(k):                                   # one binary SVM per class
+            t = torch.where(yt == c, 1.0, -1.0).double()
+            w = W[:, c].clone()
+            f = X64 @ w                                      # current scores
+            loss = lambda w_, f_: 0.5 * w_ @ w_ + C * (1 - t * f_).clamp(min=0).square().sum()
+            obj, g0 = loss(w, f), None
+            done = False
+            for it in range(self.max_iter):
+                sv = (t * f) < 1                             # points inside the margin
+                g = w - 2 * C * (X64.T @ ((t - f) * sv))
+                gnorm = g.norm()
+                g0 = gnorm if g0 is None else g0
+                if gnorm <= self.tol * g0:
+                    done = True
+                    break
+                if it == 0:
+                    chol = chol_first
+                else:
+                    Xs = X64[sv]
+                    chol = self._cholesky(eye + 2 * C * (Xs.T @ Xs))
+                step = torch.cholesky_solve(g[:, None], chol)[:, 0]
+                fs, slope, s = X64 @ step, g @ step, 1.0
+                while True:                                  # backtracking line search
+                    w_new, f_new = w - s * step, f - s * fs
+                    obj_new = loss(w_new, f_new)
+                    if obj_new <= obj - 1e-4 * s * slope or s < 1e-8:
+                        break
+                    s *= 0.5
+                if obj_new >= obj:                           # no further progress possible numerically
+                    done = bool(gnorm <= 1e-3 * g0)
+                    break
+                w, f, obj = w_new, f_new, obj_new
+            self.n_iter_ = max(self.n_iter_, it + 1)
+            self.converged_ &= done
+            W[:, c] = w
+        if not self.converged_:
+            print("  warning: the GPU SVM solver did not fully converge")
+        self.W_ = W
+        return self
+
+    @torch.no_grad()
+    def predict(self, X):
+        Xt = self._add_bias(torch.as_tensor(X, dtype=torch.float64, device=self.device))
+        return self.classes_[(Xt @ self.W_).argmax(1).cpu().numpy()]
+
+
+def fit_linear_svm(X, y, C: float, seed: int = 0, max_iter: int = 5000, solver: str = "auto"):
     """Standardise features (zero mean, unit variance per dimension) and fit a linear SVM.
 
-    LinearSVC solves the multi-class problem as one-vs-rest: one binary SVM per class
-    ("this class vs. all others"); prediction = the class with the highest score.
+    One-vs-rest: one binary SVM per class ("this class vs. all others"); prediction =
+    the class with the highest score.
     C = how strongly to punish training mistakes: small C -> wider margin, more
     regularisation; large C -> fits the training data harder (risk of overfitting).
+    solver: "gpu" = NewtonLinearSVM, "sklearn" = LinearSVC, "auto" = gpu if CUDA is available.
+    Both minimise the same objective, so the accuracy is the same up to rounding.
     """
     scaler = StandardScaler().fit(X)
-    clf = LinearSVC(C=C, dual="auto", max_iter=max_iter, random_state=seed)
+    if solver == "gpu" or (solver == "auto" and torch.cuda.is_available()):
+        clf = NewtonLinearSVM(C=C)
+    else:
+        clf = LinearSVC(C=C, dual="auto", max_iter=max_iter, random_state=seed)
     clf.fit(scaler.transform(X), y)
     return scaler, clf
 
 
-def tune_C(X, y, C_grid, val_fraction: float, seed: int):
+def tune_C(X, y, C_grid, val_fraction: float, seed: int, solver: str = "auto"):
     """Choose C on a stratified validation split of the TRAIN features (never the test set)."""
     X_tr, X_val, y_tr, y_val = train_test_split(X, y, test_size=val_fraction, stratify=y, random_state=seed)
     scores = {}
     for C in C_grid:
         t0 = time.time()
-        scaler, clf = fit_linear_svm(X_tr, y_tr, C, seed)
+        scaler, clf = fit_linear_svm(X_tr, y_tr, C, seed, solver=solver)
         scores[C] = float((clf.predict(scaler.transform(X_val)) == y_val).mean())
         print(f"  C={C:<8g} val acc {scores[C]:.4f}  ({time.time() - t0:.0f}s)")
     best_C = max(scores, key=scores.get)
@@ -178,9 +283,12 @@ SVM_DEFAULT_CONFIG = dict(
     batch_size=128,             # for feature extraction only
     num_workers=4,
     use_amp=True,               # bf16 on CUDA; ignored on mps/cpu
-    C_grid=(0.01, 0.1, 1.0, 10.0),
+    C_grid=(1e-4, 1e-3, 1e-2, 0.1, 1.0),
+    solver="auto",              # linear SVM: "auto" (GPU if CUDA), "gpu" or "sklearn" (CPU)
     val_fraction=0.1,
-    rbf=False,
+    rbf=False,                  # also run the RBF SVM (same as methods=("linear", "rbf"))
+    methods=("linear",),        # "linear" and/or "rbf"
+    skip_if_done=False,         # skip methods already in summary_svm.csv (used by the batch script)
     rbf_subset=10_000,
     rbf_C=10.0,
     seed=0,
@@ -193,10 +301,34 @@ SVM_DEFAULT_CONFIG = dict(
 )
 
 
+def svm_already_done(cfg: dict, method: str) -> bool:
+    """True if summary_svm.csv already has this (method, dataset, model, head_input, seed)."""
+    path = Path(cfg["summary_csv"]).with_name("summary_svm.csv")
+    if not path.exists():
+        return False
+    import csv
+    model_tag = cfg["model"] + ("_reg" if cfg["registers"] else "")
+    with open(path, newline="") as f:
+        return any(r.get("method") == method and r.get("dataset") == cfg["dataset"] and r.get("model") == model_tag
+                   and r.get("head_input") == cfg["head_input"] and str(r.get("seed")) == str(cfg["seed"])
+                   # a linear SVM tuned over a different C grid does not count as done
+                   and (method != "svm_linear"
+                        or {float(c) for c in json.loads(r["val_scores"])} == {float(c) for c in cfg["C_grid"]})
+                   for r in csv.DictReader(f))
+
+
 def run_svm(cfg: dict) -> list:
     cfg = {**SVM_DEFAULT_CONFIG, **cfg}
     if cfg["smoke_test"]:
         cfg.update(batch_size=16, num_workers=0, C_grid=(0.1, 1.0))
+    methods = set(cfg["methods"]) | ({"rbf"} if cfg["rbf"] else set())
+    if cfg["skip_if_done"] and not cfg["smoke_test"]:
+        done = {m for m in methods if svm_already_done(cfg, "svm_" + m)}
+        for m in sorted(done):
+            print(f"SKIP: svm_{m} {cfg['dataset']} {cfg['model']} {cfg['head_input']} seed {cfg['seed']} already done")
+        methods -= done
+        if not methods:
+            return []
     set_seed(cfg["seed"])
     print(f"Device for feature extraction: {get_device()}")
 
@@ -211,20 +343,21 @@ def run_svm(cfg: dict) -> list:
     results = []
 
     # 2) linear SVM: tune C on validation, refit on all train, test once
-    print("Linear SVM, tuning C on a validation split:")
-    best_C, val_scores = tune_C(X_tr, y_tr, cfg["C_grid"], cfg["val_fraction"], cfg["seed"])
-    t0 = time.time()
-    scaler, clf = fit_linear_svm(X_tr, y_tr, best_C, cfg["seed"])
-    fit_time = time.time() - t0
-    acc = float((clf.predict(scaler.transform(X_te)) == y_te).mean())
-    print(f"Linear SVM  best C={best_C}  ->  TEST top-1 {acc:.4f}  (fit {fit_time:.0f}s)")
-    results.append({"method": "svm_linear", "dataset": cfg["dataset"], "model": model_tag,
-                    "head_input": cfg["head_input"], "seed": cfg["seed"], "test_top1": round(acc, 5),
-                    "C": best_C, "val_scores": json.dumps(val_scores), "train_n": len(X_tr),
-                    "fit_time_min": round(fit_time / 60, 2), "timestamp": datetime.now().isoformat(timespec="seconds")})
+    if "linear" in methods:
+        print("Linear SVM, tuning C on a validation split:")
+        best_C, val_scores = tune_C(X_tr, y_tr, cfg["C_grid"], cfg["val_fraction"], cfg["seed"], cfg["solver"])
+        t0 = time.time()
+        scaler, clf = fit_linear_svm(X_tr, y_tr, best_C, cfg["seed"], solver=cfg["solver"])
+        fit_time = time.time() - t0
+        acc = float((clf.predict(scaler.transform(X_te)) == y_te).mean())
+        print(f"Linear SVM  best C={best_C}  ->  TEST top-1 {acc:.4f}  (fit {fit_time:.0f}s)")
+        results.append({"method": "svm_linear", "dataset": cfg["dataset"], "model": model_tag,
+                        "head_input": cfg["head_input"], "seed": cfg["seed"], "test_top1": round(acc, 5),
+                        "C": best_C, "val_scores": json.dumps(val_scores), "train_n": len(X_tr),
+                        "fit_time_min": round(fit_time / 60, 2), "timestamp": datetime.now().isoformat(timespec="seconds")})
 
     # 3) optional RBF SVM on a subset
-    if cfg["rbf"]:
+    if "rbf" in methods:
         t0 = time.time()
         scaler, clf = fit_rbf_svm(X_tr, y_tr, cfg["rbf_subset"], cfg["rbf_C"], cfg["seed"])
         fit_time = time.time() - t0
@@ -264,6 +397,9 @@ def parse_args() -> dict:
     p.add_argument("--C-grid", type=float, nargs="+", default=list(d["C_grid"]))
     p.add_argument("--val-fraction", type=float, default=d["val_fraction"])
     p.add_argument("--rbf", action="store_true", help="also train an RBF-kernel SVM on a subset")
+    p.add_argument("--solver", default=d["solver"], choices=["auto", "gpu", "sklearn"], help="linear SVM solver")
+    p.add_argument("--methods", nargs="+", default=list(d["methods"]), choices=["linear", "rbf"])
+    p.add_argument("--skip-if-done", action="store_true", help="skip methods already in results/summary_svm.csv")
     p.add_argument("--rbf-subset", type=int, default=d["rbf_subset"])
     p.add_argument("--rbf-C", type=float, default=d["rbf_C"])
     p.add_argument("--seed", type=int, default=d["seed"])
@@ -275,6 +411,7 @@ def parse_args() -> dict:
     a = vars(p.parse_args())
     a["use_amp"] = not a.pop("no_amp")
     a["C_grid"] = tuple(a["C_grid"])
+    a["methods"] = tuple(a["methods"])
     return a
 
 
